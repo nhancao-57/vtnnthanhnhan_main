@@ -2,7 +2,7 @@
 <html lang="en-AU">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light" />
     <title>Fortnight | Wage &amp; hours tracker</title>
     <link rel="stylesheet" href="wage-styles.css" />
@@ -34,7 +34,20 @@
       </section>
 
       <section class="panel" aria-labelledby="calendarTitle">
-        <h2 id="calendarTitle">Shift calendar</h2>
+        <div class="calendar-heading">
+          <h2 id="calendarTitle">Shift calendar</h2>
+          <button type="button" id="addToday" class="primary" aria-label="Add shift for today">
+            + Add today
+          </button>
+        </div>
+        <div class="week-picker" role="group" aria-label="Calendar week">
+          <button type="button" id="week1Btn" aria-pressed="true" aria-controls="calendarWeek1">
+            Week 1 <span id="week1Dates"></span>
+          </button>
+          <button type="button" id="week2Btn" aria-pressed="false" aria-controls="calendarWeek2">
+            Week 2 <span id="week2Dates"></span>
+          </button>
+        </div>
         <div id="calendar"></div>
       </section>
 
@@ -221,10 +234,10 @@
       </form>
     </dialog>
 
-    <dialog id="shiftDialog">
+    <dialog id="shiftDialog" aria-labelledby="shiftTitle">
       <form id="shiftForm">
         <div class="modal-head">
-          <h2 id="shiftTitle">Add shift</h2>
+          <h2 id="shiftTitle" tabindex="-1" autofocus>Add shift</h2>
           <button type="button" class="icon" data-close="shiftDialog" aria-label="Close shift">
             ×
           </button>

@@ -254,6 +254,10 @@ h3 {
 }
 
 /* Shift calendar */
+.week-picker,
+#addToday {
+  display: none;
+}
 .week-header {
   display: flex;
   justify-content: space-between;
@@ -589,10 +593,12 @@ dialog .modal-head {
 }
 @media screen and (max-width: 700px) {
   .shell {
-    padding: 16px 14px 28px;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   }
   .top {
-    margin-bottom: 22px;
+    padding-bottom: 10px;
+    margin-bottom: 16px;
   }
   .brand {
     display: grid;
@@ -607,9 +613,66 @@ dialog .modal-head {
     gap: 4px;
   }
   .period-head {
-    align-items: start;
-    flex-direction: column;
+    display: grid;
     gap: 12px;
+  }
+  .nav {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    gap: 6px;
+  }
+  button,
+  button.icon {
+    min-height: 44px;
+  }
+  button.icon {
+    width: 44px;
+  }
+  .nav button {
+    padding-inline: 8px;
+  }
+  .calendar-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #addToday {
+    display: block;
+  }
+  .week-picker {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    margin-top: 10px;
+    border-radius: var(--radius);
+    background: #e9ede8;
+  }
+  .week-picker button {
+    line-height: 1.25;
+    background: transparent;
+    border-color: transparent;
+  }
+  .week-picker button[aria-pressed='true'] {
+    color: var(--green);
+    border-color: #b9cfc2;
+    background: var(--surface);
+  }
+  .week-picker span {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  #calendar[data-week='1'] > #calendarWeek2,
+  #calendar[data-week='2'] > #calendarWeek1,
+  .week-header strong {
+    display: none;
+  }
+  .week-header {
+    margin: 8px 0 6px;
   }
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -631,8 +694,8 @@ dialog .modal-head {
     grid-template-columns: 4rem minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 10px;
-    min-height: 52px;
-    padding: 7px 10px;
+    min-height: 50px;
+    padding: 3px 8px 3px 10px;
   }
   .day.today {
     box-shadow: inset 2px 0 var(--green);
@@ -647,7 +710,7 @@ dialog .modal-head {
   .day .add {
     grid-column: 3;
     grid-row: 1;
-    padding: 8px 2px;
+    padding: 6px 10px;
   }
   .day-shifts,
   .day-total {
@@ -655,7 +718,17 @@ dialog .modal-head {
     margin: 4px 0 0;
   }
   .shift {
-    padding: 7px 9px;
+    padding: 2px 4px 2px 8px;
+  }
+  .shift .edit {
+    padding-block: 6px;
+    font-size: 13px;
+  }
+  .shift button:not(.edit) {
+    min-width: 44px;
+  }
+  .day-total {
+    margin-bottom: 6px;
   }
   .bottom-grid {
     grid-template-columns: 1fr;
@@ -667,6 +740,55 @@ dialog .modal-head {
   }
   .fields {
     grid-template-columns: 1fr;
+  }
+  .shift-timing .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog {
+    position: fixed;
+    inset: auto 0 var(--keyboard-inset, 0px);
+    width: min(100%, 540px);
+    max-width: none;
+    max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(12px, env(safe-area-inset-top)));
+    margin: 0 auto;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    overflow: hidden;
+  }
+  dialog form {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+  }
+  dialog .modal-head,
+  .modal-footer {
+    position: static;
+    flex: none;
+    padding: 8px 14px;
+  }
+  .modal-body {
+    min-height: 0;
+    padding: 12px 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .modal-footer {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .modal-footer .primary {
+    flex: 1;
+  }
+  .modal-body .field input,
+  .modal-body .field select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .modal-body .check {
+    min-height: 44px;
+    align-items: center;
+  }
+  #shiftDate {
+    margin: 0 0 12px;
   }
 }
 @media print {

@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const KEY = 'fortnight-wage-tracker-v1';
 const DAY = 86400000;
+const mobileLayout = matchMedia('(max-width: 700px)');
 const shiftJobs = Object.fromEntries(
   Array.from($('shiftType').options, (option) => [option.value, option.text])
 );
@@ -47,6 +48,7 @@ const defaults = () => ({
 });
 let data = { settings: defaults(), shifts: [] };
 let start;
+let selectedWeek = 1;
 let storageOK = true;
 let activeShift = null;
 let activeDate = null;
@@ -298,25 +300,25 @@ function renderCompliance(periodEnd) {
 function renderCalendar() {
   const host = $('calendar');
   const currentDate = today();
+  $('addToday').hidden = currentDate < start || currentDate > add(start, 13);
   host.replaceChildren();
   for (let w = 0; w < 2; w++) {
     const a = add(start, w * 7),
       b = add(a, 6),
       list = inRange(a, b),
+      week = node('div', 'calendar-week'),
       header = node('div', 'week-header');
+    const dates = `${fmt(a, { day: 'numeric', month: 'short' })} – ${fmt(b, { day: 'numeric', month: 'short' })}`;
+    week.id = `calendarWeek${w + 1}`;
+    $(`week${w + 1}Dates`).textContent = dates;
     header.append(
-      node(
-        'strong',
-        '',
-        `Week ${w + 1} · ${fmt(a, { day: 'numeric', month: 'short' })} – ${fmt(b, { day: 'numeric', month: 'short' })}`
-      ),
+      node('strong', '', `Week ${w + 1} · ${dates}`),
       node(
         'span',
         '',
         `${hrs(sum(list, (x) => (x.type === 'paid' ? x.hours : 0)))} paid · ${hrs(sum(list, (x) => x.visa))} visa`
       )
     );
-    host.append(header);
     const grid = node('div', 'week-grid');
     for (let i = 0; i < 7; i++) {
       const d = add(a, i),
@@ -387,8 +389,16 @@ function renderCalendar() {
       day.append(btn);
       grid.append(day);
     }
-    host.append(grid);
+    week.append(header, grid);
+    host.append(week);
   }
+  selectWeek(selectedWeek);
+}
+function selectWeek(week) {
+  selectedWeek = week;
+  $('calendar').dataset.week = week;
+  $('week1Btn').setAttribute('aria-pressed', week === 1);
+  $('week2Btn').setAttribute('aria-pressed', week === 2);
 }
 function renderBreakdown(pay) {
   const t = $('breakdown');
@@ -428,7 +438,9 @@ $('settingsForm').onsubmit = (e) => {
   for (const k of ['includeAllowance', 'compliance']) s[k] = $(k).checked;
   try {
     data = validate({ settings: s, shifts: data.shifts });
-    start = periodFor(start);
+    const updatedStart = periodFor(start);
+    if (updatedStart !== start) selectedWeek = 1;
+    start = updatedStart;
     persist();
     $('settingsDialog').close();
     render();
@@ -459,7 +471,7 @@ function openShift(d, x = null) {
   $('shiftError').textContent = '';
   shiftPreview();
   $('shiftDialog').showModal();
-  $(x?.timing ? 'shiftStart' : 'shiftHours').focus();
+  if (!mobileLayout.matches) $(x?.timing ? 'shiftStart' : 'shiftHours').focus();
 }
 function readShiftTiming() {
   return {
@@ -542,30 +554,32 @@ $('deleteShift').onclick = () => removeShift(activeShift);
 
 // Dialog controls and pay period navigation
 $('settingsBtn').onclick = openSettings;
+$('week1Btn').onclick = () => selectWeek(1);
+$('week2Btn').onclick = () => selectWeek(2);
+$('addToday').onclick = () => {
+  const date = today();
+  showPeriod(date);
+  openShift(date);
+};
 document
   .querySelectorAll('[data-close]')
   .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));
-$('prev').onclick = () => {
-  start = add(start, -14);
+function showPeriod(date) {
+  start = periodFor(date);
+  selectedWeek = date < add(start, 7) ? 1 : 2;
   render();
-};
-$('next').onclick = () => {
-  start = add(start, 14);
-  render();
-};
-$('current').onclick = () => {
-  start = periodFor(today());
-  render();
-};
+}
+$('prev').onclick = () => showPeriod(add(start, -14));
+$('next').onclick = () => showPeriod(add(start, 14));
+$('current').onclick = () => showPeriod(today());
 $('jump').onclick = () => {
   $('jumpDate').value = start;
   $('jumpDialog').showModal();
 };
 $('jumpForm').onsubmit = (e) => {
   e.preventDefault();
-  start = periodFor($('jumpDate').value);
   $('jumpDialog').close();
-  render();
+  showPeriod($('jumpDate').value);
 };
 
 // Backup and printing
@@ -594,10 +608,9 @@ $('importFile').onchange = async (e) => {
     const incoming = validate(JSON.parse(await f.text()));
     if (confirm('Replace all saved settings and shifts with this backup?')) {
       data = incoming;
-      start = periodFor(today());
       persist();
       $('settingsDialog').close();
-      render();
+      showPeriod(today());
       toast('Backup restored.');
     }
   } catch (err) {
@@ -611,5 +624,17 @@ $('print').onclick = () => {
   window.print();
 };
 
-start = periodFor(today());
-render();
+// Keep mobile dialogs above keyboards that shrink only the visual viewport.
+if (window.visualViewport) {
+  const viewport = window.visualViewport;
+  const positionMobileDialogs = () => {
+    const inset = viewport.scale === 1
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      : 0;
+    document.documentElement.style.setProperty('--keyboard-inset', `${inset}px`);
+  };
+  viewport.addEventListener('resize', positionMobileDialogs);
+  viewport.addEventListener('scroll', positionMobileDialogs);
+}
+
+showPeriod(today());
