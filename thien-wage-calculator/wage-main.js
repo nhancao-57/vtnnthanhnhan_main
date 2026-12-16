@@ -3,7 +3,9 @@
 const $ = (id) => document.getElementById(id);
 const KEY = 'fortnight-wage-tracker-v1';
 const DAY = 86400000;
-const mobileLayout = matchMedia('(max-width: 700px)');
+const mobileLayout = matchMedia(
+  'screen and (max-width: 700px), screen and (max-width: 950px) and (hover: none) and (pointer: coarse)'
+);
 const shiftJobs = Object.fromEntries(
   Array.from($('shiftType').options, (option) => [option.value, option.text])
 );

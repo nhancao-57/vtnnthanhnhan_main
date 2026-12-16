@@ -12,6 +12,16 @@
 * {
   box-sizing: border-box;
 }
+/* Keep scrolling and pinch zoom available on the page and inside dialogs. */
+html,
+button,
+input,
+select,
+.week-grid,
+dialog,
+.modal-body {
+  touch-action: manipulation;
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -46,16 +56,14 @@ button {
   font-size: 14px;
   font-weight: 600;
 }
-button:hover {
-  background: #f1f6f2;
+button:enabled:active {
+  background-color: var(--pressed-bg, var(--pale));
 }
 button.primary {
+  --pressed-bg: #104b35;
   background: var(--green);
   border-color: var(--green);
   color: #fff;
-}
-button.primary:hover {
-  background: #104b35;
 }
 button.icon {
   display: grid;
@@ -364,10 +372,6 @@ h3 {
   font-weight: 400;
   margin-top: 2px;
 }
-.shift button:hover {
-  color: var(--green);
-  text-decoration: underline;
-}
 .add {
   align-self: start;
   margin-top: auto;
@@ -377,14 +381,26 @@ h3 {
   background: transparent;
   color: var(--green);
 }
-.add:hover {
-  background: transparent;
-  text-decoration: underline;
-}
 .day-total {
   font-size: 12px;
   font-weight: 700;
   margin: 1px 0 6px;
+}
+
+@media (hover: hover) {
+  button:enabled:hover {
+    background-color: #f1f6f2;
+  }
+  button.primary:hover,
+  button.primary:active {
+    background-color: var(--pressed-bg);
+  }
+  .shift button:enabled:hover,
+  .add:enabled:hover {
+    background-color: transparent;
+    color: var(--green);
+    text-decoration: underline;
+  }
 }
 
 /* Wage breakdown and footer */
@@ -591,7 +607,8 @@ dialog .modal-head {
     grid-template-columns: 1fr 1fr;
   }
 }
-@media screen and (max-width: 700px) {
+@media screen and (max-width: 700px),
+  screen and (max-width: 950px) and (hover: none) and (pointer: coarse) {
   .shell {
     padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
       max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
@@ -659,6 +676,9 @@ dialog .modal-head {
     color: var(--green);
     border-color: #b9cfc2;
     background: var(--surface);
+  }
+  .week-picker button:enabled:active {
+    background-color: var(--pale);
   }
   .week-picker span {
     display: block;
@@ -738,6 +758,10 @@ dialog .modal-head {
   .compliance-info {
     flex-direction: column;
     gap: 2px;
+  }
+  .details summary {
+    min-height: 44px;
+    padding-block: 11px;
   }
   .fields {
     grid-template-columns: 1fr;
