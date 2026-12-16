@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Fortnight • Wage & hours tracker</title>
+    <link rel="stylesheet" href="wage-styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="top">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">F</div>
+          <div>
+            <strong>Fortnight</strong>
+            <div class="small muted">Wage & hours tracker · Australia</div>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="saveState" class="saved">Saved on device</span>
+          <button id="settingsBtn" aria-haspopup="dialog">⚙ Settings</button>
+        </div>
+      </header>
+
+      <section class="period-head">
+        <div>
+          <div class="eyebrow">Your pay period</div>
+          <h1 id="periodTitle"></h1>
+          <div id="periodSubtitle" class="muted small"></div>
+        </div>
+        <div class="nav">
+          <button id="prev" class="icon" aria-label="Previous pay period">‹</button>
+          <button id="current">Current period</button>
+          <button id="next" class="icon" aria-label="Next pay period">›</button>
+          <button id="jump">Go to date</button>
+        </div>
+      </section>
+
+      <section class="metrics" aria-label="Pay summary" aria-live="polite">
+        <div class="metric hero">
+          <div class="eyebrow">Estimated gross wage</div>
+          <div class="amount" id="gross">$0.00</div>
+          <div class="small muted">Before tax · includes first aid allowance</div>
+        </div>
+        <div class="metric">
+          <div class="eyebrow">Gross super</div>
+          <div class="amount" id="super">$0.00</div>
+          <div class="small muted" id="superSub"></div>
+        </div>
+        <div class="metric">
+          <div class="eyebrow">Payable hours</div>
+          <div class="amount" id="hours">0 h</div>
+          <div class="small muted" id="hoursSub"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="complianceTitle">
+        <div class="compliance-top">
+          <div>
+            <div class="eyebrow">Student visa · condition 8105</div>
+            <h2 id="complianceTitle">Work hours compliance</h2>
+          </div>
+          <span id="status" class="status" role="status"></span>
+        </div>
+        <div id="complianceActive">
+          <div
+            class="bar"
+            role="progressbar"
+            aria-label="Highest recorded hours against visa cap"
+            aria-valuemin="0"
+            aria-valuemax="48"
+            id="bar"
+          >
+            <div id="barFill"></div>
+          </div>
+          <div class="compliance-info">
+            <strong id="complianceHours"></strong>
+            <span id="remaining" class="muted"></span>
+          </div>
+          <p class="note" id="complianceNote"></p>
+          <details class="details">
+            <summary>View overlapping visa fortnights</summary>
+            <div id="windows"></div>
+          </details>
+        </div>
+        <p id="complianceOff" class="note" hidden>
+          Compliance checking is paused for all periods. Only switch off during an eligible course
+          break; re-enable before classes resume.
+        </p>
+      </section>
+
+      <section class="panel">
+        <div class="calendar-head">
+          <div>
+            <h2>Shift calendar</h2>
+            <div class="small muted">
+              Select + Add shift to enter payable hours. Select a saved shift to edit.
+            </div>
+          </div>
+          <div class="legend">
+            <span><i class="dot"></i>Weekday</span>
+            <span><i class="dot sat"></i>Saturday</span>
+            <span><i class="dot sun"></i>Sunday</span>
+          </div>
+        </div>
+        <div id="calendar"></div>
+      </section>
+
+      <div class="bottom-grid">
+        <section class="panel">
+          <h2>Wage breakdown</h2>
+          <table class="breakdown">
+            <thead>
+              <tr>
+                <th scope="col">Earnings</th>
+                <th scope="col">Hours</th>
+                <th scope="col">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="breakdown"></tbody>
+          </table>
+          <p class="note" id="totalPackage"></p>
+        </section>
+        <section class="panel">
+          <h2>Pay settings at a glance</h2>
+          <div class="rate-list" id="rateList"></div>
+          <p class="note">
+            Rates are assumed to include casual loading. Public holidays, overtime, tax and
+            award-specific adjustments are not calculated separately.
+          </p>
+          <button id="editRates">Edit settings</button>
+        </section>
+      </div>
+
+      <footer class="footer">
+        <span>AUD · Melbourne time · No online account required</span>
+        <span>
+          <a
+            href="https://immi.homeaffairs.gov.au/visas/already-have-a-visa/check-visa-details-and-conditions/see-your-visa-conditions?vcid=179"
+            target="_blank"
+            rel="noopener"
+            >Home Affairs visa rules</a
+          >
+          ·
+          <a
+            href="https://www.ato.gov.au/businesses-and-organisations/super-for-employers/paying-super-on-payday/what-payments-are-qualifying-earnings"
+            target="_blank"
+            rel="noopener"
+            >ATO super rules</a
+          >
+        </span>
+      </footer>
+    </main>
+
+    <dialog id="settingsDialog">
+      <form id="settingsForm">
+        <div class="modal-head">
+          <h2>Tracker settings</h2>
+          <button
+            type="button"
+            class="icon"
+            data-close="settingsDialog"
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <h3>Hourly pay rates (AUD)</h3>
+          <div class="fields">
+            <div class="field">
+              <label for="weekday">Monday – Friday</label
+              ><input id="weekday" type="number" min="0" max="10000" step="0.01" required />
+            </div>
+            <div class="field">
+              <label for="saturday">Saturday</label
+              ><input id="saturday" type="number" min="0" max="10000" step="0.01" required />
+            </div>
+            <div class="field">
+              <label for="sunday">Sunday</label
+              ><input id="sunday" type="number" min="0" max="10000" step="0.01" required />
+            </div>
+            <div class="field">
+              <label for="superRate">Superannuation (%)</label
+              ><input id="superRate" type="number" min="0" max="100" step="0.01" required />
+            </div>
+            <div class="field">
+              <label for="allowance">First aid allowance / fortnight ($)</label
+              ><input id="allowance" type="number" min="0" max="10000" step="0.01" required />
+            </div>
+          </div>
+          <label class="check"
+            ><input id="includeAllowance" type="checkbox" /><span
+              ><strong>Include first aid allowance in super</strong><br /><span class="small muted"
+                >Default on, as a skills allowance normally qualifies.</span
+              ></span
+            ></label
+          >
+          <hr class="section-rule" />
+          <h3>Payroll calendar</h3>
+          <div class="field">
+            <label for="anchor">Start date of a known pay period</label
+            ><input id="anchor" type="date" min="1900-01-01" max="2099-12-31" required /><span
+              class="small muted"
+              >All pay periods repeat every 14 days from this date. Change this to match your
+              employer; saved shifts stay on their actual dates.</span
+            >
+          </div>
+          <hr class="section-rule" />
+          <h3>Student visa compliance</h3>
+          <label class="check"
+            ><input id="compliance" type="checkbox" /><span
+              ><strong>Enable 48-hour compliance check</strong><br /><span class="small muted"
+                >Disable only when eligible for unrestricted hours, such as an official course
+                break. This is a global switch, not a historical holiday schedule.</span
+              ></span
+            ></label
+          >
+          <div class="callout">
+            Visa fortnights start every Monday, even if payroll starts on another day. Include all
+            work across employers, including hours that count under your visa but aren't paid here.
+          </div>
+          <hr class="section-rule" />
+          <h3>Data & backup</h3>
+          <div class="actions">
+            <button type="button" id="export">Export backup</button
+            ><button type="button" id="import">Import backup</button
+            ><button type="button" id="print">Print period</button>
+          </div>
+          <input type="file" accept="application/json,.json" id="importFile" hidden />
+          <p class="note">
+            Your data stays in this browser. Export a backup before clearing browser data or moving
+            devices. Import replaces saved data. Setting changes apply to every displayed period.
+          </p>
+          <p id="settingsError" class="error" role="alert"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close="settingsDialog">Cancel</button
+          ><button class="primary" type="submit">Save settings</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="shiftDialog">
+      <form id="shiftForm">
+        <div class="modal-head">
+          <h2 id="shiftTitle">Add shift</h2>
+          <button type="button" class="icon" data-close="shiftDialog" aria-label="Close shift">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <p id="shiftDate" class="muted"></p>
+          <div class="field">
+            <label for="shiftType">Work type</label
+            ><select id="shiftType">
+              <option value="paid">Paid shift – this job</option>
+              <option value="other">Other work – visa hours only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="shiftHours" id="hoursLabel">Payable hours (decimal)</label
+            ><input
+              id="shiftHours"
+              type="number"
+              min="0.01"
+              max="24"
+              step="0.01"
+              inputmode="decimal"
+              required
+              placeholder="e.g. 7.5"
+            /><span class="small muted">7 hours 30 minutes = 7.5 hours.</span>
+          </div>
+          <div class="field" id="visaOverrideField">
+            <label for="visaHours">Visa-counted hours (optional)</label
+            ><input
+              id="visaHours"
+              type="number"
+              min="0"
+              max="24"
+              step="0.01"
+              inputmode="decimal"
+              placeholder="Defaults to payable hours"
+            /><span class="small muted"
+              >Use if actual visa-counted work differs from payable time.</span
+            >
+          </div>
+          <div class="callout" id="shiftEstimate"></div>
+          <p class="error" id="shiftError" role="alert"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="deleteShift" class="danger" hidden>Remove shift</button
+          ><button type="button" data-close="shiftDialog">Cancel</button
+          ><button type="submit" class="primary">Save shift</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="jumpDialog">
+      <form id="jumpForm">
+        <div class="modal-head">
+          <h2>Go to pay period</h2>
+          <button type="button" data-close="jumpDialog" class="icon" aria-label="Close date picker">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="jumpDate">Choose any date in the pay period</label
+            ><input id="jumpDate" type="date" min="1900-01-01" max="2099-12-31" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close="jumpDialog">Cancel</button
+          ><button class="primary" type="submit">Go</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <script src="wage-main.js"></script>
+  </body>
+</html>

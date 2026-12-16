@@ -1,0 +1,553 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const KEY = 'fortnight-wage-tracker-v1';
+const DAY = 86400000;
+
+// Calendar dates and display formatting
+const dateNumber = (s) => Date.parse(s + 'T00:00:00Z') / DAY;
+const dateISO = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+const add = (s, n) => dateISO(dateNumber(s) + n);
+const dow = (s) => new Date(dateNumber(s) * DAY).getUTCDay();
+const monday = (s) => add(s, -((dow(s) + 6) % 7));
+const today = () => {
+  const p = new Intl.DateTimeFormat('en-AU', {
+    timeZone: 'Australia/Melbourne',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const v = (k) => p.find((x) => x.type === k).value;
+  return `${v('year')}-${v('month')}-${v('day')}`;
+};
+const fmt = (s, opts) =>
+  new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', ...opts }).format(
+    new Date(dateNumber(s) * DAY)
+  );
+const range = (a, b) =>
+  `${fmt(a, { day: 'numeric', month: 'short', ...(a.slice(0, 4) !== b.slice(0, 4) ? { year: 'numeric' } : {}) })} – ${fmt(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+const money = (n) =>
+  new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(n);
+const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const hrs = (n) => round(n).toLocaleString('en-AU', { maximumFractionDigits: 2 }) + ' h';
+
+// Tracker state and backup validation
+const defaults = () => ({
+  weekday: 34.44,
+  saturday: 39.27,
+  sunday: 47.39,
+  superRate: 12,
+  allowance: 33.58,
+  includeAllowance: true,
+  anchor: monday(today()),
+  compliance: true
+});
+let data = { settings: defaults(), shifts: [] };
+let start;
+let storageOK = true;
+let activeShift = null;
+let activeDate = null;
+let toastTimer;
+const isDate = (s) =>
+  typeof s === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+  Number.isFinite(dateNumber(s)) &&
+  dateISO(dateNumber(s)) === s &&
+  s >= '1900-01-01' &&
+  s <= '2099-12-31';
+function validate(obj) {
+  if (!obj || typeof obj !== 'object' || !obj.settings || !Array.isArray(obj.shifts))
+    throw Error('Invalid tracker backup.');
+  const s = obj.settings;
+  for (const k of ['weekday', 'saturday', 'sunday', 'superRate', 'allowance'])
+    if (
+      typeof s[k] !== 'number' ||
+      !Number.isFinite(s[k]) ||
+      s[k] < 0 ||
+      s[k] > (k === 'superRate' ? 100 : 10000)
+    )
+      throw Error('Invalid setting: ' + k);
+  for (const k of ['includeAllowance', 'compliance'])
+    if (typeof s[k] !== 'boolean') throw Error('Invalid setting: ' + k);
+  if (!isDate(s.anchor)) throw Error('Invalid payroll anchor.');
+  let ids = new Set(),
+    totals = new Map();
+  for (const x of obj.shifts) {
+    if (
+      !x ||
+      typeof x.id !== 'string' ||
+      !x.id ||
+      ids.has(x.id) ||
+      !isDate(x.date) ||
+      !['paid', 'other'].includes(x.type) ||
+      typeof x.hours !== 'number' ||
+      !Number.isFinite(x.hours) ||
+      x.hours <= 0 ||
+      x.hours > 24 ||
+      typeof x.visa !== 'number' ||
+      !Number.isFinite(x.visa) ||
+      x.visa < 0 ||
+      x.visa > 24 ||
+      (x.type === 'other' && x.visa !== x.hours)
+    )
+      throw Error('Invalid shift in backup.');
+    ids.add(x.id);
+    const t = totals.get(x.date) || [0, 0];
+    t[0] += x.type === 'paid' ? x.hours : 0;
+    t[1] += x.visa;
+    if (round(t[0]) > 24 || round(t[1]) > 24) throw Error('Daily hours exceed 24 in backup.');
+    totals.set(x.date, t);
+  }
+  return {
+    settings: { ...s },
+    shifts: obj.shifts.map((x) => ({
+      id: x.id,
+      date: x.date,
+      type: x.type,
+      hours: x.hours,
+      visa: x.visa
+    }))
+  };
+}
+
+// Browser storage and save feedback
+function setSaveState() {
+  const e = $('saveState');
+  e.textContent = storageOK ? 'Saved on device' : 'Not saved locally';
+  e.classList.toggle('warn', !storageOK);
+}
+try {
+  const raw = localStorage.getItem(KEY);
+  if (raw) data = validate(JSON.parse(raw));
+  else localStorage.setItem(KEY, JSON.stringify(data));
+} catch (e) {
+  storageOK = false;
+  console.warn(e);
+}
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    storageOK = true;
+  } catch (e) {
+    storageOK = false;
+  }
+  setSaveState();
+  if (!storageOK) toast('Local storage unavailable. Export a backup to keep your changes.');
+}
+function toast(msg) {
+  const e = $('toast');
+  e.textContent = msg;
+  e.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (e.hidden = true), 3500);
+}
+
+// Payroll calculations and overlapping visa fortnights
+function periodFor(d) {
+  const a = data.settings.anchor;
+  return add(a, Math.floor((dateNumber(d) - dateNumber(a)) / 14) * 14);
+}
+function kind(d) {
+  return dow(d) === 0 ? 'sunday' : dow(d) === 6 ? 'saturday' : 'weekday';
+}
+function rate(d) {
+  return data.settings[kind(d)];
+}
+function inRange(a, b) {
+  return data.shifts.filter((x) => x.date >= a && x.date <= b);
+}
+function sum(arr, fn) {
+  return round(arr.reduce((n, x) => n + fn(x), 0));
+}
+function calculate(periodStart) {
+  const periodEnd = add(periodStart, 13);
+  const shifts = inRange(periodStart, periodEnd);
+  const paid = shifts.filter((shift) => shift.type === 'paid');
+  const groups = {};
+
+  for (const dayType of ['weekday', 'saturday', 'sunday']) {
+    const hours = sum(
+      paid.filter((shift) => kind(shift.date) === dayType),
+      (shift) => shift.hours
+    );
+    groups[dayType] = { hours, amount: round(hours * data.settings[dayType]) };
+  }
+
+  const wages = round(Object.values(groups).reduce((total, group) => total + group.amount, 0));
+  const gross = round(wages + data.settings.allowance);
+  const superAllowance = data.settings.includeAllowance ? data.settings.allowance : 0;
+  const superGross = round(((wages + superAllowance) * data.settings.superRate) / 100);
+
+  return {
+    periodEnd,
+    shifts,
+    paid,
+    groups,
+    wages,
+    gross,
+    superGross,
+    hours: sum(paid, (x) => x.hours),
+    visa: sum(shifts, (x) => x.visa)
+  };
+}
+function visaWindows(a, b) {
+  const windows = [];
+  for (let d = add(monday(a), -7); d <= b; d = add(d, 7)) {
+    const end = add(d, 13);
+    if (end >= a) windows.push({ start: d, end, hours: sum(inRange(d, end), (x) => x.visa) });
+  }
+  return windows;
+}
+
+// Pay summary, compliance panel, shift calendar and wage breakdown
+function node(tag, cls, txt) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (txt !== undefined) e.textContent = txt;
+  return e;
+}
+function render() {
+  const pay = calculate(start);
+  const settings = data.settings;
+  $('periodTitle').textContent = range(start, pay.periodEnd);
+  $('periodSubtitle').textContent =
+    `14 days · ${start === periodFor(today()) ? 'Current pay period' : 'Payroll period'} · ${fmt(start, { weekday: 'long' })} start`;
+  $('gross').textContent = money(pay.gross);
+  $('super').textContent = money(pay.superGross);
+  $('superSub').textContent = `${settings.superRate}% of eligible earnings · employer contribution`;
+  $('hours').textContent = hrs(pay.hours);
+  $('hoursSub').textContent =
+    `${pay.paid.length} paid shift${pay.paid.length === 1 ? '' : 's'} · ${hrs(pay.visa)} visa-counted`;
+  renderCompliance(pay.periodEnd);
+  renderCalendar();
+  renderBreakdown(pay);
+  setSaveState();
+}
+function renderCompliance(periodEnd) {
+  const enabled = data.settings.compliance,
+    st = $('status');
+  $('complianceActive').hidden = !enabled;
+  $('complianceOff').hidden = enabled;
+  if (!enabled) {
+    st.className = 'status off';
+    st.textContent = 'Check disabled';
+    return;
+  }
+  const w = visaWindows(start, periodEnd),
+    worst = w.reduce((a, b) => (b.hours > a.hours ? b : a)),
+    risk = worst.hours > 48;
+  st.className = 'status' + (risk ? ' risk' : '');
+  st.textContent = risk ? 'Compliance Risk' : 'Compliant';
+  $('barFill').style.width = Math.min((worst.hours / 48) * 100, 100) + '%';
+  $('barFill').className = risk ? 'risk' : worst.hours >= 42 ? 'near' : '';
+  $('bar').setAttribute('aria-valuenow', Math.min(worst.hours, 48));
+  $('bar').setAttribute('aria-valuetext', `${hrs(worst.hours)} recorded out of 48 hours`);
+  $('complianceHours').textContent =
+    `${hrs(worst.hours)} / 48 h · highest overlapping fortnight`;
+  $('remaining').textContent = risk
+    ? `${hrs(worst.hours - 48)} over limit`
+    : `${hrs(48 - worst.hours)} remaining in tightest window`;
+  $('complianceNote').textContent =
+    `Tightest window: ${range(worst.start, worst.end)}. Based only on recorded work (including adjacent payroll periods and planned shifts). Record all jobs; a green status is not proof of visa compliance.`;
+  const el = $('windows');
+  el.replaceChildren();
+  for (const x of w) {
+    const row = node('div', 'window-row');
+    row.append(
+      node('span', '', range(x.start, x.end)),
+      node(
+        'span',
+        x.hours > 48 ? 'risk-text' : '',
+        hrs(x.hours) + (x.hours > 48 ? ' · over limit' : '')
+      )
+    );
+    el.append(row);
+  }
+}
+function renderCalendar() {
+  const host = $('calendar');
+  host.replaceChildren();
+  for (let w = 0; w < 2; w++) {
+    const a = add(start, w * 7),
+      b = add(a, 6),
+      list = inRange(a, b),
+      header = node('div', 'week-header');
+    header.append(
+      node(
+        'strong',
+        '',
+        `Week ${w + 1} · ${fmt(a, { day: 'numeric', month: 'short' })} – ${fmt(b, { day: 'numeric', month: 'short' })}`
+      ),
+      node(
+        'span',
+        '',
+        `${hrs(sum(list, (x) => (x.type === 'paid' ? x.hours : 0)))} paid · ${hrs(sum(list, (x) => x.visa))} visa`
+      )
+    );
+    host.append(header);
+    const grid = node('div', 'week-grid');
+    for (let i = 0; i < 7; i++) {
+      const d = add(a, i),
+        k = kind(d),
+        shifts = list.filter((x) => x.date === d),
+        day = node(
+          'article',
+          'day ' +
+            (k === 'saturday' ? 'sat' : k === 'sunday' ? 'sun' : '') +
+            (d === today() ? ' today' : '')
+        );
+      day.setAttribute(
+        'aria-label',
+        fmt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      );
+      const top = node('div', 'day-top');
+      top.append(
+        node('span', 'day-name', fmt(d, { weekday: 'short' })),
+        node('span', 'day-number', fmt(d, { day: 'numeric' }))
+      );
+      day.append(
+        top,
+        node('div', 'day-rate', money(rate(d)) + '/h' + (d === today() ? ' · Today' : ''))
+      );
+      if (shifts.length) {
+        const wrap = node('div', 'day-shifts');
+        for (const x of shifts) {
+          const chip = node('div', 'shift' + (x.type === 'other' ? ' other' : ''));
+          const edit = node(
+            'button',
+            'edit',
+            hrs(x.hours) + (x.type === 'other' ? ' visa' : '')
+          );
+          edit.type = 'button';
+          edit.title = 'Edit shift';
+          edit.setAttribute(
+            'aria-label',
+            `Edit ${hrs(x.hours)} ${x.type === 'other' ? 'visa-only' : 'paid'} shift on ${d}`
+          );
+          edit.onclick = () => openShift(d, x);
+          const del = node('button', '', '×');
+          del.type = 'button';
+          del.title = 'Remove shift';
+          del.setAttribute('aria-label', `Remove shift on ${d}`);
+          del.onclick = () => removeShift(x.id);
+          chip.append(edit, del);
+          wrap.append(chip);
+        }
+        day.append(wrap);
+        const paid = shifts.filter((x) => x.type === 'paid');
+        day.append(
+          node(
+            'div',
+            'day-total',
+            `${hrs(sum(paid, (x) => x.hours))} · ${money(round(sum(paid, (x) => x.hours) * rate(d)))}`
+          )
+        );
+      } else day.append(node('div', 'empty', 'No shifts'));
+      const btn = node('button', 'add', '+ Add shift');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', 'Add shift on ' + d);
+      btn.onclick = () => openShift(d);
+      day.append(btn);
+      grid.append(day);
+    }
+    host.append(grid);
+  }
+}
+function renderBreakdown(pay) {
+  const t = $('breakdown');
+  t.replaceChildren();
+  const rows = [
+    ['Weekday', hrs(pay.groups.weekday.hours), money(pay.groups.weekday.amount)],
+    ['Saturday', hrs(pay.groups.saturday.hours), money(pay.groups.saturday.amount)],
+    ['Sunday', hrs(pay.groups.sunday.hours), money(pay.groups.sunday.amount)],
+    ['First aid allowance', '—', money(data.settings.allowance)],
+    ['Gross wage', hrs(pay.hours), money(pay.gross)]
+  ];
+  for (const r of rows) {
+    const tr = node('tr');
+    for (const v of r) tr.append(node('td', '', v));
+    t.append(tr);
+  }
+  $('totalPackage').textContent =
+    `Gross wage + employer super: ${money(round(pay.gross + pay.superGross))}. Super is not take-home pay.`;
+  const rates = $('rateList');
+  rates.replaceChildren();
+  for (const [label, value] of [
+    ['Weekday', money(data.settings.weekday) + '/h'],
+    ['Saturday', money(data.settings.saturday) + '/h'],
+    ['Sunday', money(data.settings.sunday) + '/h'],
+    ['First aid allowance', money(data.settings.allowance) + '/fortnight'],
+    ['Superannuation', data.settings.superRate + '%']
+  ]) {
+    const r = node('div');
+    r.append(node('span', 'muted', label), node('strong', '', value));
+    rates.append(r);
+  }
+}
+
+// Settings dialog
+function openSettings() {
+  const s = data.settings;
+  for (const k of ['weekday', 'saturday', 'sunday', 'superRate', 'allowance', 'anchor'])
+    $(k).value = s[k];
+  for (const k of ['includeAllowance', 'compliance']) $(k).checked = s[k];
+  $('settingsError').textContent = '';
+  $('settingsDialog').showModal();
+}
+$('settingsForm').onsubmit = (e) => {
+  e.preventDefault();
+  const s = {};
+  for (const k of ['weekday', 'saturday', 'sunday', 'superRate', 'allowance'])
+    s[k] = Number($(k).value);
+  s.anchor = $('anchor').value;
+  for (const k of ['includeAllowance', 'compliance']) s[k] = $(k).checked;
+  try {
+    data = validate({ settings: s, shifts: data.shifts });
+    start = periodFor(start);
+    persist();
+    $('settingsDialog').close();
+    render();
+  } catch (err) {
+    $('settingsError').textContent = err.message;
+  }
+};
+
+// Shift editor
+function openShift(d, x = null) {
+  activeDate = d;
+  activeShift = x?.id || null;
+  $('shiftTitle').textContent = x ? 'Edit shift' : 'Add shift';
+  $('shiftDate').textContent = fmt(d, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+  $('shiftType').value = x?.type || 'paid';
+  $('shiftHours').value = x?.hours ?? '';
+  $('visaHours').value = x && x.type === 'paid' && x.visa !== x.hours ? x.visa : '';
+  $('deleteShift').hidden = !x;
+  $('shiftError').textContent = '';
+  shiftPreview();
+  $('shiftDialog').showModal();
+  $('shiftHours').focus();
+}
+function shiftPreview() {
+  const paid = $('shiftType').value === 'paid',
+    h = Number($('shiftHours').value);
+  $('hoursLabel').textContent = paid
+    ? 'Payable hours (decimal)'
+    : 'Visa-counted hours (decimal)';
+  $('visaOverrideField').hidden = !paid;
+  $('visaHours').disabled = !paid;
+  $('shiftEstimate').textContent = paid
+    ? `Rate: ${money(rate(activeDate))}/h · Estimated shift earnings: ${money(round(h * rate(activeDate)))}`
+    : 'Adds hours to visa compliance only; no wages or super are added.';
+}
+for (const k of ['shiftType', 'shiftHours', 'visaHours'])
+  $(k).addEventListener('input', shiftPreview);
+$('shiftForm').onsubmit = (e) => {
+  e.preventDefault();
+  const type = $('shiftType').value,
+    h = Number($('shiftHours').value),
+    visa = type === 'other' || $('visaHours').value === '' ? h : Number($('visaHours').value);
+  const id =
+    activeShift ||
+    globalThis.crypto?.randomUUID?.() ||
+    Date.now().toString(36) + Math.random().toString(36);
+  const shift = { id, date: activeDate, type, hours: h, visa };
+  try {
+    data = validate({
+      settings: data.settings,
+      shifts: [...data.shifts.filter((x) => x.id !== id), shift]
+    });
+    persist();
+    $('shiftDialog').close();
+    render();
+  } catch (err) {
+    $('shiftError').textContent = err.message.replace('in backup', '');
+  }
+};
+function removeShift(id) {
+  if (!confirm('Remove this shift?')) return;
+  data.shifts = data.shifts.filter((x) => x.id !== id);
+  persist();
+  if ($('shiftDialog').open) $('shiftDialog').close();
+  render();
+}
+$('deleteShift').onclick = () => removeShift(activeShift);
+
+// Dialog controls and pay period navigation
+$('settingsBtn').onclick = openSettings;
+$('editRates').onclick = openSettings;
+document
+  .querySelectorAll('[data-close]')
+  .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));
+$('prev').onclick = () => {
+  start = add(start, -14);
+  render();
+};
+$('next').onclick = () => {
+  start = add(start, 14);
+  render();
+};
+$('current').onclick = () => {
+  start = periodFor(today());
+  render();
+};
+$('jump').onclick = () => {
+  $('jumpDate').value = start;
+  $('jumpDialog').showModal();
+};
+$('jumpForm').onsubmit = (e) => {
+  e.preventDefault();
+  start = periodFor($('jumpDate').value);
+  $('jumpDialog').close();
+  render();
+};
+
+// Backup and printing
+$('export').onclick = () => {
+  const blob = new Blob(
+      [
+        JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), ...data }, null, 2)
+      ],
+      { type: 'application/json' }
+    ),
+    url = URL.createObjectURL(blob),
+    a = node('a');
+  a.href = url;
+  a.download = 'fortnight-backup-' + today() + '.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('import').onclick = () => $('importFile').click();
+$('importFile').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    if (f.size > 10 * 1024 * 1024) throw Error('Backup exceeds 10 MB.');
+    const incoming = validate(JSON.parse(await f.text()));
+    if (confirm('Replace all saved settings and shifts with this backup?')) {
+      data = incoming;
+      start = periodFor(today());
+      persist();
+      $('settingsDialog').close();
+      render();
+      toast('Backup restored.');
+    }
+  } catch (err) {
+    $('settingsError').textContent = err.message;
+  } finally {
+    e.target.value = '';
+  }
+};
+$('print').onclick = () => {
+  $('settingsDialog').close();
+  window.print();
+};
+
+start = periodFor(today());
+render();
