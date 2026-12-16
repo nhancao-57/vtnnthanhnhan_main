@@ -814,6 +814,48 @@ dialog .modal-head {
   #shiftDate {
     margin: 0 0 12px;
   }
+
+  html:has(#settingsDialog[open]) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  html:has(#settingsDialog[open]) .shell {
+    position: fixed;
+    inset: var(--settings-page-top, 0px) 0 auto;
+  }
+  #settingsDialog {
+    inset: var(--settings-viewport-top, 0px) 0 var(--keyboard-inset, 0px);
+    width: 100%;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  #settingsForm {
+    height: 100%;
+  }
+  #settingsForm .modal-head,
+  #settingsForm .modal-body,
+  #settingsForm .modal-footer {
+    padding-inline:
+      max(calc(14px + env(safe-area-inset-left)), calc((100% - 540px) / 2))
+      max(calc(14px + env(safe-area-inset-right)), calc((100% - 540px) / 2));
+  }
+  #settingsForm .modal-head {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  #settingsForm .modal-body {
+    flex: 1;
+    overscroll-behavior: none;
+  }
+  #settingsForm .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+  #settingsForm .fields > :last-child {
+    grid-column: 1 / -1;
+  }
 }
 @media print {
   .top-actions,

@@ -423,14 +423,22 @@ function renderBreakdown(pay) {
 }
 
 // Settings dialog
+let settingsPageScroll = 0;
 function openSettings() {
   const s = data.settings;
   for (const k of ['weekday', 'saturday', 'sunday', 'superRate', 'allowance', 'anchor'])
     $(k).value = s[k];
   for (const k of ['includeAllowance', 'compliance']) $(k).checked = s[k];
   $('settingsError').textContent = '';
+  settingsPageScroll = window.scrollY;
+  document.documentElement.style.setProperty('--settings-page-top', `${-settingsPageScroll}px`);
   $('settingsDialog').showModal();
+  $('settingsForm').querySelector('.modal-body').scrollTop = 0;
 }
+$('settingsDialog').addEventListener('close', () => {
+  document.documentElement.style.removeProperty('--settings-page-top');
+  window.scrollTo({ top: settingsPageScroll, behavior: 'instant' });
+});
 $('settingsForm').onsubmit = (e) => {
   e.preventDefault();
   const s = {};
@@ -634,6 +642,8 @@ if (window.visualViewport) {
       ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
       : 0;
     document.documentElement.style.setProperty('--keyboard-inset', `${inset}px`);
+    const offsetTop = viewport.scale === 1 ? viewport.offsetTop : 0;
+    document.documentElement.style.setProperty('--settings-viewport-top', `${offsetTop}px`);
   };
   viewport.addEventListener('resize', positionMobileDialogs);
   viewport.addEventListener('scroll', positionMobileDialogs);
