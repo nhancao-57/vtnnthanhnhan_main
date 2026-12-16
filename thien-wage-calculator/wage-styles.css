@@ -825,19 +825,27 @@ dialog .modal-head {
   }
   #settingsDialog {
     inset: var(--settings-viewport-top, 0px) 0 var(--keyboard-inset, 0px);
-    width: 100%;
+    width: auto;
     height: auto;
     max-height: none;
     margin: 0;
     border-radius: 0;
     box-shadow: none;
+    overscroll-behavior: none;
+  }
+  #settingsDialog:not(.is-zoomed),
+  #settingsDialog:not(.is-zoomed) .modal-body {
+    touch-action: pan-y pinch-zoom;
   }
   #settingsForm {
     height: 100%;
+    min-inline-size: 0;
   }
   #settingsForm .modal-head,
   #settingsForm .modal-body,
   #settingsForm .modal-footer {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
     padding-inline:
       max(calc(14px + env(safe-area-inset-left)), calc((100% - 540px) / 2))
       max(calc(14px + env(safe-area-inset-right)), calc((100% - 540px) / 2));
@@ -845,16 +853,34 @@ dialog .modal-head {
   #settingsForm .modal-head {
     padding-top: max(8px, env(safe-area-inset-top));
   }
+  #settingsForm .modal-head .icon {
+    flex: 0 0 44px;
+  }
   #settingsForm .modal-body {
     flex: 1;
+    overflow-x: hidden;
     overscroll-behavior: none;
   }
   #settingsForm .fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     row-gap: 0;
   }
   #settingsForm .fields > :last-child {
     grid-column: 1 / -1;
+  }
+  #settingsForm .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settingsForm .field input {
+    display: block;
+    max-inline-size: 100%;
+  }
+  #settingsForm .actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+  #settingsForm .modal-footer button {
+    min-inline-size: 0;
   }
 }
 @media print {
