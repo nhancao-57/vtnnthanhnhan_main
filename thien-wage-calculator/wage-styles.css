@@ -57,7 +57,7 @@ button {
   font-weight: 600;
 }
 button:enabled:active {
-  background-color: var(--pressed-bg, var(--pale));
+  background-color: var(--pressed-bg, #dcece1);
 }
 button.primary {
   --pressed-bg: #104b35;
@@ -388,15 +388,14 @@ h3 {
 }
 
 @media (hover: hover) {
-  button:enabled:hover {
+  button:enabled:hover:not(:active) {
     background-color: #f1f6f2;
   }
-  button.primary:hover,
-  button.primary:active {
+  button.primary:enabled:hover:not(:active) {
     background-color: var(--pressed-bg);
   }
-  .shift button:enabled:hover,
-  .add:enabled:hover {
+  .shift button:enabled:hover:not(:active),
+  .add:enabled:hover:not(:active) {
     background-color: transparent;
     color: var(--green);
     text-decoration: underline;
