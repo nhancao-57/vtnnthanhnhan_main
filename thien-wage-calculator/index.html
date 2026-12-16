@@ -2,9 +2,19 @@
 <html lang="en-AU">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f6f7f4" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Fortnight" />
     <title>Fortnight | Wage &amp; hours tracker</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/fortnight-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/fortnight-180.png" />
     <link rel="stylesheet" href="wage-styles.css" />
   </head>
   <body>
@@ -147,10 +157,10 @@
       </footer>
     </main>
 
-    <dialog id="settingsDialog">
+    <dialog id="settingsDialog" aria-labelledby="settingsTitle">
       <form id="settingsForm">
         <div class="modal-head">
-          <h2>Tracker settings</h2>
+          <h2 id="settingsTitle">Tracker settings</h2>
           <button
             type="button"
             class="icon"
@@ -313,10 +323,10 @@
       </form>
     </dialog>
 
-    <dialog id="jumpDialog">
+    <dialog id="jumpDialog" aria-labelledby="jumpTitle">
       <form id="jumpForm">
         <div class="modal-head">
-          <h2>Go to pay period</h2>
+          <h2 id="jumpTitle">Go to pay period</h2>
           <button type="button" data-close="jumpDialog" class="icon" aria-label="Close date picker">
             ×
           </button>
