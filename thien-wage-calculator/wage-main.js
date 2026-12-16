@@ -3,6 +3,9 @@
 const $ = (id) => document.getElementById(id);
 const KEY = 'fortnight-wage-tracker-v1';
 const DAY = 86400000;
+const shiftJobs = Object.fromEntries(
+  Array.from($('shiftType').options, (option) => [option.value, option.text])
+);
 
 // Calendar dates and display formatting
 const dateNumber = (s) => Date.parse(s + 'T00:00:00Z') / DAY;
@@ -55,6 +58,28 @@ const isDate = (s) =>
   dateISO(dateNumber(s)) === s &&
   s >= '1900-01-01' &&
   s <= '2099-12-31';
+
+function timedHours({ start, end, breakMinutes }) {
+  const clockTime = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+  if (
+    typeof start !== 'string' ||
+    typeof end !== 'string' ||
+    !clockTime.test(start) ||
+    !clockTime.test(end)
+  ) {
+    throw Error('Enter a start and end time.');
+  }
+  if (start === end) throw Error('Start and end times must differ.');
+
+  const startMinutes = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+  const endMinutes = Number(end.slice(0, 2)) * 60 + Number(end.slice(3));
+  const duration = (endMinutes - startMinutes + 1440) % 1440;
+  if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes >= duration) {
+    throw Error('Enter a break in whole minutes shorter than the shift.');
+  }
+  return round((duration - breakMinutes) / 60);
+}
+
 function validate(obj) {
   if (!obj || typeof obj !== 'object' || !obj.settings || !Array.isArray(obj.shifts))
     throw Error('Invalid tracker backup.');
@@ -91,6 +116,8 @@ function validate(obj) {
       (x.type === 'other' && x.visa !== x.hours)
     )
       throw Error('Invalid shift in backup.');
+    if (x.timing !== undefined && (!x.timing || timedHours(x.timing) !== x.hours))
+      throw Error('Shift times do not match saved hours in backup.');
     ids.add(x.id);
     const t = totals.get(x.date) || [0, 0];
     t[0] += x.type === 'paid' ? x.hours : 0;
@@ -105,7 +132,14 @@ function validate(obj) {
       date: x.date,
       type: x.type,
       hours: x.hours,
-      visa: x.visa
+      visa: x.visa,
+      ...(x.timing && {
+        timing: {
+          start: x.timing.start,
+          end: x.timing.end,
+          breakMinutes: x.timing.breakMinutes
+        }
+      })
     }))
   };
 }
@@ -210,11 +244,10 @@ function render() {
   const pay = calculate(start);
   const settings = data.settings;
   $('periodTitle').textContent = range(start, pay.periodEnd);
-  $('periodSubtitle').textContent =
-    `14 days · ${start === periodFor(today()) ? 'Current pay period' : 'Payroll period'} · ${fmt(start, { weekday: 'long' })} start`;
+  $('periodLabel').textContent = start === periodFor(today()) ? 'Current pay period' : 'Pay period';
   $('gross').textContent = money(pay.gross);
   $('super').textContent = money(pay.superGross);
-  $('superSub').textContent = `${settings.superRate}% of eligible earnings · employer contribution`;
+  $('superSub').textContent = `${settings.superRate}% of eligible earnings`;
   $('hours').textContent = hrs(pay.hours);
   $('hoursSub').textContent =
     `${pay.paid.length} paid shift${pay.paid.length === 1 ? '' : 's'} · ${hrs(pay.visa)} visa-counted`;
@@ -230,25 +263,23 @@ function renderCompliance(periodEnd) {
   $('complianceOff').hidden = enabled;
   if (!enabled) {
     st.className = 'status off';
-    st.textContent = 'Check disabled';
+    st.textContent = 'Paused';
     return;
   }
   const w = visaWindows(start, periodEnd),
     worst = w.reduce((a, b) => (b.hours > a.hours ? b : a)),
     risk = worst.hours > 48;
   st.className = 'status' + (risk ? ' risk' : '');
-  st.textContent = risk ? 'Compliance Risk' : 'Compliant';
+  st.textContent = risk ? 'Over limit' : 'Within limit';
   $('barFill').style.width = Math.min((worst.hours / 48) * 100, 100) + '%';
   $('barFill').className = risk ? 'risk' : worst.hours >= 42 ? 'near' : '';
   $('bar').setAttribute('aria-valuenow', Math.min(worst.hours, 48));
   $('bar').setAttribute('aria-valuetext', `${hrs(worst.hours)} recorded out of 48 hours`);
-  $('complianceHours').textContent =
-    `${hrs(worst.hours)} / 48 h · highest overlapping fortnight`;
+  $('complianceHours').textContent = `${hrs(worst.hours)} / 48 h`;
   $('remaining').textContent = risk
     ? `${hrs(worst.hours - 48)} over limit`
-    : `${hrs(48 - worst.hours)} remaining in tightest window`;
-  $('complianceNote').textContent =
-    `Tightest window: ${range(worst.start, worst.end)}. Based only on recorded work (including adjacent payroll periods and planned shifts). Record all jobs; a green status is not proof of visa compliance.`;
+    : `${hrs(48 - worst.hours)} remaining`;
+  $('complianceNote').textContent = `Busiest visa fortnight: ${range(worst.start, worst.end)}`;
   const el = $('windows');
   el.replaceChildren();
   for (const x of w) {
@@ -266,6 +297,7 @@ function renderCompliance(periodEnd) {
 }
 function renderCalendar() {
   const host = $('calendar');
+  const currentDate = today();
   host.replaceChildren();
   for (let w = 0; w < 2; w++) {
     const a = add(start, w * 7),
@@ -294,7 +326,7 @@ function renderCalendar() {
           'article',
           'day ' +
             (k === 'saturday' ? 'sat' : k === 'sunday' ? 'sun' : '') +
-            (d === today() ? ' today' : '')
+            (d === currentDate ? ' today' : '')
         );
       day.setAttribute(
         'aria-label',
@@ -305,24 +337,30 @@ function renderCalendar() {
         node('span', 'day-name', fmt(d, { weekday: 'short' })),
         node('span', 'day-number', fmt(d, { day: 'numeric' }))
       );
-      day.append(
-        top,
-        node('div', 'day-rate', money(rate(d)) + '/h' + (d === today() ? ' · Today' : ''))
-      );
+      day.append(top);
+      if (d === currentDate) {
+        day.setAttribute('aria-current', 'date');
+        day.append(node('span', 'day-today', 'Today'));
+      }
       if (shifts.length) {
         const wrap = node('div', 'day-shifts');
+        const hourlyRate = rate(d);
         for (const x of shifts) {
-          const chip = node('div', 'shift' + (x.type === 'other' ? ' other' : ''));
-          const edit = node(
-            'button',
-            'edit',
-            hrs(x.hours) + (x.type === 'other' ? ' visa' : '')
-          );
+          const paid = x.type === 'paid';
+          const details = paid
+            ? `${hrs(x.hours)} · ${money(hourlyRate)}/h`
+            : `${hrs(x.hours)} visa`;
+          const chip = node('div', paid ? 'shift' : 'shift other');
+          const edit = node('button', 'edit');
           edit.type = 'button';
           edit.title = 'Edit shift';
+          edit.append(
+            node('span', 'shift-job', shiftJobs[x.type]),
+            node('span', 'shift-details', details)
+          );
           edit.setAttribute(
             'aria-label',
-            `Edit ${hrs(x.hours)} ${x.type === 'other' ? 'visa-only' : 'paid'} shift on ${d}`
+            `Edit ${shiftJobs[x.type]} shift on ${d}, ${details}`
           );
           edit.onclick = () => openShift(d, x);
           const del = node('button', '', '×');
@@ -335,14 +373,13 @@ function renderCalendar() {
         }
         day.append(wrap);
         const paid = shifts.filter((x) => x.type === 'paid');
-        day.append(
-          node(
-            'div',
-            'day-total',
-            `${hrs(sum(paid, (x) => x.hours))} · ${money(round(sum(paid, (x) => x.hours) * rate(d)))}`
-          )
-        );
-      } else day.append(node('div', 'empty', 'No shifts'));
+        if (paid.length) {
+          const hours = sum(paid, (x) => x.hours);
+          day.append(
+            node('div', 'day-total', `${hrs(hours)} · ${money(round(hours * hourlyRate))}`)
+          );
+        }
+      }
       const btn = node('button', 'add', '+ Add shift');
       btn.type = 'button';
       btn.setAttribute('aria-label', 'Add shift on ' + d);
@@ -368,21 +405,9 @@ function renderBreakdown(pay) {
     for (const v of r) tr.append(node('td', '', v));
     t.append(tr);
   }
+  $('breakdownSuper').textContent = money(pay.superGross);
   $('totalPackage').textContent =
-    `Gross wage + employer super: ${money(round(pay.gross + pay.superGross))}. Super is not take-home pay.`;
-  const rates = $('rateList');
-  rates.replaceChildren();
-  for (const [label, value] of [
-    ['Weekday', money(data.settings.weekday) + '/h'],
-    ['Saturday', money(data.settings.saturday) + '/h'],
-    ['Sunday', money(data.settings.sunday) + '/h'],
-    ['First aid allowance', money(data.settings.allowance) + '/fortnight'],
-    ['Superannuation', data.settings.superRate + '%']
-  ]) {
-    const r = node('div');
-    r.append(node('span', 'muted', label), node('strong', '', value));
-    rates.append(r);
-  }
+    `Gross wage + employer super: ${money(round(pay.gross + pay.superGross))}`;
 }
 
 // Settings dialog
@@ -425,38 +450,76 @@ function openShift(d, x = null) {
   });
   $('shiftType').value = x?.type || 'paid';
   $('shiftHours').value = x?.hours ?? '';
+  $('useShiftTimes').checked = Boolean(x?.timing);
+  $('shiftStart').value = x?.timing?.start ?? '';
+  $('shiftEnd').value = x?.timing?.end ?? '';
+  $('shiftBreak').value = x?.timing?.breakMinutes ?? 0;
   $('visaHours').value = x && x.type === 'paid' && x.visa !== x.hours ? x.visa : '';
   $('deleteShift').hidden = !x;
   $('shiftError').textContent = '';
   shiftPreview();
   $('shiftDialog').showModal();
-  $('shiftHours').focus();
+  $(x?.timing ? 'shiftStart' : 'shiftHours').focus();
+}
+function readShiftTiming() {
+  return {
+    start: $('shiftStart').value,
+    end: $('shiftEnd').value,
+    breakMinutes: Number($('shiftBreak').value)
+  };
 }
 function shiftPreview() {
-  const paid = $('shiftType').value === 'paid',
-    h = Number($('shiftHours').value);
-  $('hoursLabel').textContent = paid
-    ? 'Payable hours (decimal)'
-    : 'Visa-counted hours (decimal)';
+  const paid = $('shiftType').value === 'paid';
+  const useTimes = $('useShiftTimes').checked;
+  const hoursLabel = paid ? 'Payable hours' : 'Visa-counted hours';
+  $('hoursLabel').textContent = `${hoursLabel} (decimal)`;
   $('visaOverrideField').hidden = !paid;
   $('visaHours').disabled = !paid;
-  $('shiftEstimate').textContent = paid
-    ? `Rate: ${money(rate(activeDate))}/h · Estimated shift earnings: ${money(round(h * rate(activeDate)))}`
-    : 'Adds hours to visa compliance only; no wages or super are added.';
+  $('manualHoursField').hidden = useTimes;
+  $('shiftHours').disabled = useTimes;
+  $('shiftTiming').hidden = !useTimes;
+  $('shiftTiming').disabled = !useTimes;
+  $('shiftError').textContent = '';
+
+  let hours = Number($('shiftHours').value);
+  let calculated = '';
+  if (useTimes) {
+    hours = 0;
+    const timing = readShiftTiming();
+    if (timing.start && timing.end) {
+      try {
+        hours = timedHours(timing);
+        calculated = `${hoursLabel}: ${hrs(hours)}`;
+      } catch (err) {
+        calculated = err.message;
+      }
+    }
+  }
+  $('calculatedHours').textContent = calculated;
+  if (paid) {
+    const hourlyRate = rate(activeDate);
+    const estimate = hours > 0
+      ? ` · Estimated shift earnings: ${money(round(hours * hourlyRate))}`
+      : '';
+    $('shiftEstimate').textContent = `Rate: ${money(hourlyRate)}/h${estimate}`;
+  } else {
+    $('shiftEstimate').textContent = 'Counts toward visa hours only.';
+  }
 }
-for (const k of ['shiftType', 'shiftHours', 'visaHours'])
+for (const k of ['shiftType', 'shiftHours', 'visaHours', 'useShiftTimes', 'shiftStart', 'shiftEnd', 'shiftBreak'])
   $(k).addEventListener('input', shiftPreview);
 $('shiftForm').onsubmit = (e) => {
   e.preventDefault();
-  const type = $('shiftType').value,
-    h = Number($('shiftHours').value),
-    visa = type === 'other' || $('visaHours').value === '' ? h : Number($('visaHours').value);
-  const id =
-    activeShift ||
-    globalThis.crypto?.randomUUID?.() ||
-    Date.now().toString(36) + Math.random().toString(36);
-  const shift = { id, date: activeDate, type, hours: h, visa };
   try {
+    const type = $('shiftType').value;
+    const timing = $('useShiftTimes').checked ? readShiftTiming() : null;
+    const hours = timing ? timedHours(timing) : Number($('shiftHours').value);
+    const visa = type === 'other' || $('visaHours').value === '' ? hours : Number($('visaHours').value);
+    const id =
+      activeShift ||
+      globalThis.crypto?.randomUUID?.() ||
+      Date.now().toString(36) + Math.random().toString(36);
+    const shift = { id, date: activeDate, type, hours, visa, ...(timing && { timing }) };
     data = validate({
       settings: data.settings,
       shifts: [...data.shifts.filter((x) => x.id !== id), shift]
@@ -479,7 +542,6 @@ $('deleteShift').onclick = () => removeShift(activeShift);
 
 // Dialog controls and pay period navigation
 $('settingsBtn').onclick = openSettings;
-$('editRates').onclick = openSettings;
 document
   .querySelectorAll('[data-close]')
   .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));
